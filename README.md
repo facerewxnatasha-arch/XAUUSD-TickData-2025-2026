@@ -1,0 +1,1 @@
+# XAUUSD-TickData-2025-2026
