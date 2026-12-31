@@ -1,6 +1,9 @@
 name: XAUUSD hourly validation and research
 
 on:
+  push:
+    branches:
+      - main
   schedule:
     # Offset from the hour to reduce contention at the top of the hour.
     - cron: "17 * * * *"
