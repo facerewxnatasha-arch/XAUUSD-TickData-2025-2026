@@ -21,8 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out repository
+      - name: Check out only project files (skip monthly ZIP archives)
         uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            config
+            data
+            research
+          sparse-checkout-cone-mode: true
+          fetch-depth: 1
 
       - name: Determine repository visibility
         id: visibility
