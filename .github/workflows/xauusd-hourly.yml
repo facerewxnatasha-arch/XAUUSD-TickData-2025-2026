@@ -28,7 +28,7 @@ jobs:
             config
             data
             research
-          sparse-checkout-cone-mode: true
+          sparse-checkout-cone-mode: false
           fetch-depth: 1
 
       - name: Determine repository visibility
