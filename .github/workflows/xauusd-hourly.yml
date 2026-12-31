@@ -1,0 +1,97 @@
+name: XAUUSD hourly validation and research
+
+on:
+  schedule:
+    # Offset from the hour to reduce contention at the top of the hour.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  metadata: read
+
+concurrency:
+  group: xauusd-research-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine repository visibility
+        id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          is_private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)"
+          echo "private=${is_private}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Test fail-closed validation gate
+        run: python -m unittest discover -s research/tests -v
+
+      - name: Prepare checkpoint directory
+        run: mkdir -p state/checkpoints runs
+
+      # Cache is a convenience checkpoint layer, not a permanent archive.
+      - name: Restore latest available checkpoint cache
+        if: steps.visibility.outputs.private == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: state/checkpoints
+          key: xauusd-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            xauusd-checkpoint-
+
+      - name: Check data, provenance, and resumable runner
+        id: gates
+        run: python research/cloud_gate.py
+
+      - name: Run one bounded 2025-only optimization batch
+        if: steps.gates.outputs.eligible == 'true' && steps.visibility.outputs.private == 'true'
+        env:
+          RAGTV_CHECKPOINT_DIR: state/checkpoints
+          RAGTV_OUTPUT_DIR: runs
+          RAGTV_MAX_RUNTIME_SECONDS: "600"
+          RAGTV_DISCOVERY_START: "2025-01-01"
+          RAGTV_DISCOVERY_END_EXCLUSIVE: "2026-01-01"
+          RAGTV_OUT_OF_SAMPLE_ENABLED: "false"
+        run: >-
+          timeout --signal=INT --kill-after=30s 600s
+          python research/autonomous_loop.py --resume --max-runtime-seconds 600
+
+      - name: Explain public-repository safety hold
+        if: steps.gates.outputs.eligible == 'true' && steps.visibility.outputs.private != 'true'
+        run: |
+          echo "Prerequisite gates passed, but optimization is held because this repository is public."
+          echo "Make the repository private before enabling optimizer runs that may produce proprietary source, checkpoints, or results."
+          {
+            echo "## Optimizer safety hold"
+            echo "The prerequisites passed, but the optimizer was not started because this repository is public."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save checkpoint cache
+        if: always() && steps.visibility.outputs.private == 'true' && steps.gates.outputs.eligible == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: state/checkpoints
+          key: xauusd-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload run reports and checkpoint snapshot
+        if: always() && steps.visibility.outputs.private == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-research-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runs/
+            state/checkpoints/
+          if-no-files-found: ignore
+          retention-days: 30
