@@ -30,6 +30,7 @@ jobs:
             research
           sparse-checkout-cone-mode: false
           fetch-depth: 1
+          filter: blob:none
 
       - name: Determine repository visibility
         id: visibility
